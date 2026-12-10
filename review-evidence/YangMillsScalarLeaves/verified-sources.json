@@ -1,0 +1,237 @@
+{
+  "lean": "Lean (version 4.33.1, x86_64-w64-windows-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)",
+  "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+  "axioms": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "modules": [
+    {
+      "name": "OMAStatements.S_wpc_yang_mills_existence_and_mass_gap",
+      "exit": 0,
+      "sourceSha256": "8cd5e1de3121f7fb793b61d0f36e7eb0b56e3db5de19371768ef5031d099390e",
+      "warnings": 1,
+      "upstream": {
+        "commit": "10867670b651ba1fb063dbb8c537ceae38892d92",
+        "path": "statements/wpc-yang-mills-existence-and-mass-gap.lean",
+        "remoteBlob": "e09f8f87ac691242657e428415b95ca93cdd358d"
+      }
+    },
+    {
+      "name": "OMAReductions.R_wpc_yang_mills_existence_and_mass_gap_R1",
+      "exit": 0,
+      "sourceSha256": "c844795231302e6eb6b89e5bdf52b9e1e538f99f3309255d8a5b44780febb706",
+      "warnings": 0,
+      "upstream": {
+        "commit": "0f176dbb882625c5b1d8f7d1339985ecfb41e77c",
+        "path": "reductions/wpc-yang-mills-existence-and-mass-gap.R1.lean",
+        "remoteBlob": "d8ca4b34adac89d486befb6969a86f41cbcf40f4"
+      }
+    },
+    {
+      "name": "OMAReductions.R_wpc_yang_mills_existence_and_mass_gap_R1_H2_R2",
+      "exit": 0,
+      "sourceSha256": "11cada45505c1e0018be1f666e35b09a1dff7d5499d48ca925d8ac0d21e0d6e1",
+      "warnings": 4,
+      "upstream": {
+        "commit": "d1a8d8645876ccd102f6aaba4a1b705d43d0d7b4",
+        "path": "reductions/wpc-yang-mills-existence-and-mass-gap.R1.H2.R2.lean",
+        "remoteBlob": "ef4f7e546ff3ef52e74461c1b62ff08dcacad123"
+      }
+    },
+    {
+      "name": "OMAReductions.R_wpc_yang_mills_existence_and_mass_gap_R1_H2_R2_H2_R1",
+      "exit": 0,
+      "sourceSha256": "4711d476aa4e4ce8cc4310d7a9b7fd3260d49e757ff29ad600d33796060abdb4",
+      "warnings": 0,
+      "upstream": {
+        "commit": "b39a2e0d522a011c6d0a62f26ec9e07e117d8cae",
+        "path": "reductions/wpc-yang-mills-existence-and-mass-gap.R1.H2.R2.H2.R1.lean",
+        "remoteBlob": "e4a95089d9bb6ad743798250050bdcf514418580"
+      }
+    },
+    {
+      "name": "OMAReductions.R_wpc_yang_mills_existence_and_mass_gap_R1_H2_R2_H2_R1_H2_R1",
+      "exit": 0,
+      "sourceSha256": "5a1c1036bad09ec0b214253665b5d27830ed4a8ed0c50ef77c4fefad02a26b99",
+      "warnings": 0,
+      "upstream": {
+        "commit": "dcb96bd70453a9426eff01bf1ced0cd9cbdf3fe2",
+        "path": "reductions/wpc-yang-mills-existence-and-mass-gap.R1.H2.R2.H2.R1.H2.R1.lean",
+        "remoteBlob": "ed3822908cbbec6a3ca813dbc24e6fe1ec304000"
+      }
+    },
+    {
+      "name": "OMAReductions.R_wpc_yang_mills_existence_and_mass_gap_R1_H2_R2_H2_R1_H3_R1",
+      "exit": 0,
+      "sourceSha256": "5bc67e5ec65f20db84b80069718e37944ee0cb61db01e3637c606f644b1f2b32",
+      "warnings": 0,
+      "upstream": {
+        "commit": "d8a06d095260b5116321de3cb6b3f732e993e486",
+        "path": "reductions/wpc-yang-mills-existence-and-mass-gap.R1.H2.R2.H2.R1.H3.R1.lean",
+        "remoteBlob": "c79364c12542c70370c27c5b381a9b8a0084f9e8"
+      }
+    },
+    {
+      "name": "ZeroCoefficients",
+      "exit": 0,
+      "sourceSha256": "2005b8f7a5c758dffd5812ba2dd631a97c3a9c023d0720c2a5e56906549cc391",
+      "warnings": 0
+    },
+    {
+      "name": "ReductionEquivalence",
+      "exit": 0,
+      "sourceSha256": "cbffac3cda1c3ecf76ae163583ee5a4a587e286795bbc27ece1e7db57185817a",
+      "warnings": 0
+    },
+    {
+      "name": "Reference.CompactGauge",
+      "exit": 0,
+      "sourceSha256": "8f1ffcda83560f182c03be07d08bdbfba7963799fbcc46b8db93e1c3e69d7a44",
+      "warnings": 0
+    },
+    {
+      "name": "RegularFamily",
+      "exit": 0,
+      "sourceSha256": "15236176e59f0f781de50b6379523f6dd521cd6a144049f9b4fe59257f4e0e4c",
+      "warnings": 0
+    },
+    {
+      "name": "UnitChannel",
+      "exit": 0,
+      "sourceSha256": "f9d37f481475b11ca009ca0c08854ff03270307362174875020e77acdf9e14bb",
+      "warnings": 0
+    },
+    {
+      "name": "TensorIntegral",
+      "exit": 0,
+      "sourceSha256": "ff70a3628e6bb5e3d6742be59987b092921db2383d3520147ab2dc569996358d",
+      "warnings": 0
+    },
+    {
+      "name": "ScalarReconstruction",
+      "exit": 0,
+      "sourceSha256": "a58fa1b19947c42a635b0171521a25bd67e6545c905680a7eec340488b1b7863",
+      "warnings": 0
+    },
+    {
+      "name": "ModelConsequences",
+      "exit": 0,
+      "sourceSha256": "3f945db200d86c369e95411e53ca1816d309dedf31531e316b8f0153adb19ac2",
+      "warnings": 0
+    },
+    {
+      "name": "PeriodicGrid",
+      "exit": 0,
+      "sourceSha256": "a643e8a6dcef926cc51fbc54bbab6ef2ee1ed098f0ce8984d1605d6f9add4ba6",
+      "warnings": 0
+    },
+    {
+      "name": "WilsonLimit",
+      "exit": 0,
+      "sourceSha256": "6fb05f7f2693db8da7cc966bd8df82c439cc8ea17603e15558551df7a1838d95",
+      "warnings": 0
+    },
+    {
+      "name": "Reference.VacuumAction",
+      "exit": 0,
+      "sourceSha256": "366f4ff966eccff48a21d70865acb742f8156ec97f5f652db1a7117d41034b3e",
+      "warnings": 0
+    },
+    {
+      "name": "ScalarTheory",
+      "exit": 0,
+      "sourceSha256": "d75f9cbaae9cf3feca7cf303079e579c02856f0df747a6edcabb784ae2af4c7f",
+      "warnings": 0
+    },
+    {
+      "name": "CommonModel",
+      "exit": 0,
+      "sourceSha256": "f7e802f31bb854c6c1cbf5bebce7baa6bb0f0f83626fe2ae959f6efa0a47df56",
+      "warnings": 0
+    }
+  ],
+  "priorAudit": {
+    "ArchiveWilson.fixed_period": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveWilson.scalar_converges": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveScalar.W0": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveScalar.W1": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveScalar.W2": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveScalar.W3": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveScalar.faithful": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveScalar.acts": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveScalar.scalarExpectation": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveWilson.commonModel": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveWilson.leaf05": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveWilson.leaf06": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OMA.R_wpc_yang_mills_existence_and_mass_gap_R1_H2_R2_H2_R1_H3_R1.solve_H1_zero_coefficients": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveWilson.leaf08": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveWilson.final_pillar_equivalent": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "ArchiveWilson.model_fails_trace": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  }
+}
