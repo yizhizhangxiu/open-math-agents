@@ -195,6 +195,25 @@ export function mailer(d: Deps) {
       } catch { log({ event: "mail_error", at: "room" }); }
     },
 
+    /** The operations notice (docs/ops-notice.md): to the confirmed address of the one account whose GitHub login has this id, as
+     * the database finds it (oma_ops_mail), and only if it is also `only`, the one address allowed: a wrong id, or an address
+     * changed on the account, reaches nobody. Null: it left; else why nothing did (a word, for the log). */
+    async opsNotice(github: unknown, only: unknown, m: Message): Promise<string | null> {
+      if (!d.cfg.on) return "mail_off";
+      const allowed = cleanEmail(only);
+      if (typeof github !== "string" || !/^[1-9]\d{0,19}$/.test(github) || !allowed) return "no_recipient";
+      try {
+        const r = await d.db<{ mail?: string; email?: string; github?: string; error?: string }>("ops_mail", { github });
+        const to = cleanEmail(r?.email);
+        if (!r?.mail || !to || r.github !== github) return r?.error === "limit" ? "limit" : "no_recipient";
+        if (to.toLowerCase() !== allowed.toLowerCase()) {
+          await d.db("mail_done", { mail: r.mail, outcome: "not_sent", code: null });
+          return "other_address";
+        }
+        return (await deliver(r.mail, to, m)) === "not_sent" ? "refused" : null;
+      } catch { return "unavailable"; }
+    },
+
     /** Forgets the account's address, after telling it. */
     async removeEmail(who: Who): Promise<RemoveResult> {
       if (!d.cfg.on) return { error: "unavailable" };
@@ -302,13 +321,13 @@ const SANS = "Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif", SERIF 
 const P = `margin:0 0 16px;font:400 16px/1.55 ${SANS};color:#000000`;
 const SMALL = `margin:0 0 8px;font:400 13px/1.5 ${SANS};color:#6b6b6b`;
 const p = (html: string) => `<p style="${P}">${html}</p>`;
-const button = (href: string, label: string) =>
+export const button = (href: string, label: string) =>
   `<p style="margin:24px 0"><a href="${esc(href)}" style="display:inline-block;background:#1452b8;color:#ffffff;font:600 16px/1.2 ${SANS};text-decoration:none;padding:13px 20px;border-radius:10px">${esc(label)}</a></p>`;
 const link = (href: string, label = href) => `<a href="${esc(href)}" style="color:#1452b8;text-decoration:underline;word-break:break-all">${esc(label)}</a>`;
 
-function page(title: string, preview: string, body: string, foot: string): string {
+export function page(title: string, preview: string, body: string, foot: string, lang = "en"): string {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${esc(title)}</title></head>
+<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${esc(title)}</title></head>
 <body style="margin:0;padding:0;background:#ffffff">
 <div style="display:none;max-height:0;overflow:hidden">${esc(preview)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff"><tr><td align="center" style="padding:24px 16px">

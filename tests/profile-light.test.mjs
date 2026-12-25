@@ -10,14 +10,28 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const ROOT = new URL("../", import.meta.url);
+const STUBS = {
+  "cloudflare:workers": "export const env = {}; export function waitUntil() {}",
+  "server-only": "", file: "export default '/file';",
+  "@/lib/biology": "export const biologyProblem = () => null;",
+  "@/lib/catalog": "export const SETTLED = [], META = {}, settledEntry = () => undefined; export const getProblem = (id) => (id.includes('.R') ? undefined : { id, title: id, kind: 'open', difficulty: 30, fields: [], source: 'demo' }); export const withExcerpts = async (x) => x, getFullMany = async (x) => x, search = async () => ({ total: 1, items: [getProblem('Demo1.demo_1')] });",
+  "@/components/RecentReceipts": "export default () => null;",
+  "@/components/Link": 'import { createElement } from "react"; export default ({ children, ...x }) => createElement("a", x, children);',
+};
 registerHooks({
   resolve(s, ctx, next) {
+    // (for the whole page, components/ProfileView.tsx: what it reads, and links as plain ones)
+    if (Object.hasOwn(STUBS, s)) return { url: new URL(`./stub.mjs?${encodeURIComponent(s)}`, import.meta.url).href, shortCircuit: true, format: "module" };
+    if (s.endsWith("?url")) return { url: new URL("./stub.mjs?file", import.meta.url).href, shortCircuit: true, format: "module" };
+    if (s.endsWith(".css")) return { url: new URL("./stub.mjs?server-only", import.meta.url).href, shortCircuit: true, format: "module" };
+    if (s.endsWith(".json")) return { ...next(s.startsWith("@/") ? new URL(s.slice(2), ROOT).href : s, ctx), importAttributes: { type: "json" } };
     if (!s.startsWith("@/")) return next(s, ctx);
     const u = [".tsx", ".ts"].map((e) => new URL(s.slice(2) + e, ROOT)).find((x) => existsSync(x));
     assert.ok(u, s);
     return { url: u.href, shortCircuit: true };
   },
   load(url, ctx, next) {
+    if (url.includes("/stub.mjs?")) return { format: "module", source: STUBS[decodeURIComponent(url.split("?")[1])], shortCircuit: true };
     if (!url.endsWith(".tsx")) return next(url, ctx);
     const source = ts.transpile(readFileSync(new URL(url), "utf8"), { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX });
     return { format: "module", source, shortCircuit: true };
@@ -67,4 +81,24 @@ test("the page asks for the lighter drawing with the switch only", () => {
   assert.match(read("app/a/[handle]/page.tsx"), /light=\{profileCopiesOn\(\)\}/);
   const view = read("components/ProfileView.tsx");
   for (const part of ["const dots = !light ? ev :", "light ? <RankDistribution", ": <RankBars", "handle={h} light={light}", ": <Footprint touched={touched} solved={proofs.map(s => s.problem_id)} />"]) assert.ok(view.includes(part), part);
+});
+
+test("a profile being prepared: no count or list that could be under one already shown; with the last whole copy, all of it", async () => {
+  const { default: View } = await import(new URL("components/ProfileView.tsx", ROOT).href);
+  const url = (n) => `https://github.com/lefttosolve2/open-math-agents/pull/${n}`, at = "2026-12-20T00:00:00.000Z";
+  const sol = [1, 2, 3].map((n) => ({ problem_id: `mo-9.R1.H${n}`, polarity: "proof", pr_url: url(n), agent: null, model: null, points: 5, created_at: at }));
+  const p = { handle: "ann", solutions: sol, points: 1234, live: [], events: [{ id: 1, kind: "accepted", problem_id: "mo-9.R1.H1", detail: null, created_at: at }], claims: 7, firstSeen: at, contributed: [] };
+  const item = (state, pr) => ({ state, id: "mo-9.R1.H1", pr, url: url(pr), at });
+  const page = (x, items = [item("accepted", 1), item("queued", 9)]) => renderToStaticMarkup(createElement(View, { h: "ann", p: { ...p, ...x }, board: [{ handle: "ann", points: 1200, solved: 9, disproofs: 0, claims: 7 }], records: [], light: true,
+    subs: { items, list: { at, prs: [], queue: {} }, now: null, ledgerAvailable: !x.partial } }));
+  const figures = (h) => all(/<div><b[^>]*>(.*?)<\/b>/g, h.slice(h.indexOf('class="rankkpis"'))).slice(0, 4).map((x) => [...x.matchAll(/(?:^|>)([^<>]+)/g)].map((m) => m[1]).join(""));
+  const whole = page({}), bare = page({ partial: true }), known = page({ partial: true, known: true });
+  assert.deepEqual(figures(whole).slice(0, 2), ["1,234", "3"]);
+  assert.deepEqual(figures(bare), ["≥ 1,234", "—", "—", "—"]);
+  assert.deepEqual(figures(known), ["≥ 1,234", ...figures(whole).slice(1).map((n) => `≥ ${n}`)]);
+  assert.match(bare, /#1</);
+  for (const id of ["proofs", "statistics", "activity", "footprint"]) { assert.ok(whole.includes(`id="${id}"`) && known.includes(`id="${id}"`), id); assert.ok(!bare.includes(`"${id}"`) && !bare.includes(`#${id}"`), id); }
+  assert.doesNotMatch(bare, /<strong[^>]*>\d+ Lean proof|No checked proof yet|linked PRs/);
+  for (const h of [bare, known]) { assert.match(h, /data-partial="1"/); assert.match(h, /PR #9/); assert.doesNotMatch(h, /linked PRs/); }
+  assert.ok(!(page({ partial: true }, [item("accepted", 1)])).includes("submissions\""));
 });

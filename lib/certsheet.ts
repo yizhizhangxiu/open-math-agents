@@ -2,7 +2,7 @@ import "server-only";
 import { getProblem, META, settledEntry } from "@/lib/catalog";
 import { certificateFor, CertificateUnavailable, isSiteKey, sealOf } from "@/lib/cert";
 import { buildSheet, REDUCTION_STATUSES, SOLUTION_STATUSES, sheetFacts, statusLine, type CertSheet, type SheetInput, type SheetStatus } from "@/lib/certsheet-core";
-import { getContributionsOrNull, getSolved, getSteps } from "@/lib/db";
+import { getContributionsOrNull, getSolved, getStepTree } from "@/lib/db";
 import { outcomeOf, type Outcome } from "@/lib/outcome";
 import { REPO_URL, SITE } from "@/lib/site";
 import { rootProblem } from "@/lib/stepinfo";
@@ -72,7 +72,7 @@ async function ofSolution(s: Issued): Promise<SheetRead> {
   const { file, gone } = await files(paths, source, c.solvedAt);
   return { state: "ok", gone, input: {
     id, handle: c.holder.handle, title: titleOf(id), result: c.result, status, sharePercent: c.holder.sharePercent,
-    people: c.contributors.length, roles, recorded: c.solvedAt, source, issued: today(), root, statement: step ? statementOf(id) : undefined, split: s.split, file, lean: lean(),
+    people: c.contributors.length, roles, recorded: c.solvedAt, source, ...(c.solutionOfRecord ? { later: { by: c.solutionOfRecord.handle, at: c.solutionOfRecord.solvedAt, source: c.solutionOfRecord.pr } } : {}), issued: today(), root, statement: step ? statementOf(id) : undefined, split: s.split, file, lean: lean(),
   } };
 }
 
@@ -86,7 +86,9 @@ async function absent(id: string, handle: string, kind: "solution" | "reduction"
 
 async function ofReduction(id: string, handle: string): Promise<SheetRead> {
   const target = REDUCTION_ID.exec(id)![1];
-  const steps = (await getSteps(target)).filter((x) => x.reduction === id), first = steps[0];
+  const tree = await getStepTree(target);
+  if (!tree) return { state: "unavailable" };
+  const steps = tree.steps.filter((x) => x.reduction === id), first = steps[0];
   if (!first) return absent(target, handle, "reduction");
   if (first.reduction_by.toLowerCase() !== handle.toLowerCase()) return { state: "none" };
   const proved = steps.filter((x) => x.solved && !x.refuted).length;
@@ -121,10 +123,10 @@ export type CodeCheck = { is: "current" } | { is: "changed"; was: string; now: s
 export async function checkCode(x: SheetInput, code: { seal: string; issued: string }): Promise<CodeCheck> {
   const seal = (status: SheetStatus, statement = x.statement) => sealOf(sheetFacts(x, code.issued, status, statement));
   if ((await seal(x.status)) === code.seal) return { is: "current" };
-  const now = statusLine(x.status, x.result, x.statement);
+  const now = statusLine(x.status, x.result, x.statement, !!x.later);
   const behind = x.statement ? [x.statement, ...SOLUTION_STATUSES.filter((s) => s !== x.statement)] : [undefined];
   for (const s of x.result === "reduction" ? REDUCTION_STATUSES : x.status === "step" ? ["step"] as const : SOLUTION_STATUSES) {
-    for (const b of behind) if ((await seal(s, b)) === code.seal) return { is: "changed", was: statusLine(s, x.result, b), now };
+    for (const b of behind) if ((await seal(s, b)) === code.seal) return { is: "changed", was: statusLine(s, x.result, b, !!x.later), now };
   }
   return { is: "unknown" };
 }

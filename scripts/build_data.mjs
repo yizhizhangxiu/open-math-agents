@@ -9,6 +9,7 @@
 //                           index, so loading 20,000+ questions writes about 2,000 rows instead of 70,000
 //   public/map-data.json    the map's static layer, served as a static file (no Worker request)
 // Run after scripts/build_statements.mjs. Usage: node scripts/build_data.mjs
+import { oneByteJson } from "./onebyte.mjs";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -334,7 +335,8 @@ fs.writeFileSync(path.join(ROOT, "data", "gen", "cards.json"), JSON.stringify({
     for (let k = 2; k < 9; k++) nums.push(r[k]);
     if (r.length > 9) tails[i] = r.slice(9);
   });
-  const text = [head, ids, titles, nums, tails].map((v) => JSON.stringify(v)).join("\n");
+  // (letters beyond Latin-1 escaped: half the memory for the text, scripts/onebyte.mjs)
+  const text = oneByteJson([head, ids, titles, nums, tails].map((v) => JSON.stringify(v)).join("\n"));
   // Self-check: decode the way lib/catalog.ts does and compare with cards.json, so a bad file never ships.
   const [h2, i2, t2, n2, x2] = text.split("\n", 5).map((l) => JSON.parse(l));
   const back = i2.map((id, i) => [id, t2[i], ...n2.slice(i * 7, i * 7 + 7), ...(x2[i] ?? [])]);
@@ -466,3 +468,6 @@ fs.writeFileSync(path.join(ROOT, "data", "gen", "version-mo.txt"), moVersion + "
 
 const mb = (f) => (fs.statSync(path.join(ROOT, "data", "gen", f)).size / 1e6).toFixed(1);
 console.log(`cards.json ${mb("cards.json")} MB (${rows.length} problems: ${core.length} core + ${mo.length} MathOverflow) · catalog.sql ${mb("catalog.sql")} MB (${out.length} statements, version ${version}) · catalog-mo.sql ${mb("catalog-mo.sql")} MB (${buckets.size} buckets, largest ${biggest} B, version ${moVersion})`);
+
+// The other languages of the site: one static file each (docs/languages.md).
+if (fs.existsSync("content/i18n")) (await import("./build_i18n.mjs")).build();

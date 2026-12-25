@@ -15,7 +15,7 @@ registerHooks({
   resolve(s, ctx, next) {
     if (s === "next/navigation") return stub("export const notFound = () => { throw new Error('NOT_FOUND'); };");
     if (s === "@/lib/flags") return stub("export const SUBMIT_ENABLED = true;");
-    if (s === "@/lib/seocore") return stub("export const shortTitle = (t) => t;");
+    if (s === "@/lib/seocore") return stub("export const shortTitle = (t) => t, NOT_FOUND = { title: 'Page not found' };");
     if (s === "@/lib/proposals")
       return stub("export const proposalsDb = () => ({}); export const approvedProposals = async () => globalThis.ROWS; export const approvedProposal = async (_db, ref) => globalThis.ROWS.find((r) => r.ref === ref) ?? null;");
     if (s.startsWith("@/")) {

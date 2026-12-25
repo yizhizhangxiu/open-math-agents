@@ -29,7 +29,8 @@ export type Report = { at: number; red: boolean; unread?: boolean; bad?: number 
 /** What one run of the collector saw. Every part is null when its source could not be read: never a guess. */
 export type Sample = {
   at: number;
-  merger: { savedAt: number; waiting: number | null; busy: number; slots: number; lastMergeAt: number | null; lowDisk: boolean; failed: number | null; ages: number[] | null } | null;
+  merger: { savedAt: number; waiting: number | null; busy: number; slots: number; lastMergeAt: number | null; lowDisk: boolean; failed: number | null; ages: number[] | null;
+    /** Merges counted so far, and the free disk space it last wrote (lib/opsnotice-core.ts). */ merged?: number; diskMb?: number | null } | null;
   checks: { at: number; running: number; queued: number | null; open: number | null } | null;
   site: { live: boolean; waiting: number; landed: number; rejected: number; lastLandedAt: number | null; creditOwed: number } | null;
   ledger: { mainObservedAt: number | null; creditCheck: Report | null; sender: Report | null } | null;
@@ -47,7 +48,7 @@ export function clockBefore(hms: string, ref: number): number | null {
 }
 
 /** The newest merge already counted: when it was, and its line, which names the pull request and the run. */
-export type LastMerge = { t: number; line: string };
+export type LastMerge = { t: number; line: string; n?: number };
 /**
  * The merges in the merger's saved log (vlog.txt, its last 400 lines) that are new since `known`. Its line marks the
  * place: a line up to there was counted before, whatever its clock says now, so in a long stall yesterday's last merge is
@@ -75,6 +76,12 @@ export function mergerLine(status: string): { waiting: number; busy: number; slo
   // (near the last reading only: an older line says nothing about now)
   const lowDisk = lines.slice(Math.max(0, at - 8)).some((l) => l.includes("deferring checkout copy"));
   return { waiting: +waiting, busy: +busy, slots: +slots, lowDisk };
+}
+
+/** The free disk space in the merger's status.txt, in MiB: its last line that says it. */
+export function diskFree(status: string): number | null {
+  const m = [...status.matchAll(/^\d\d:\d\d:\d\d (?:review disk: |disk use: free )(\d{1,9}) ?MB\b/gm)].at(-1);
+  return m ? Number(m[1]) : null;
 }
 
 export const AGE_LABELS = ["Under 15 min", "15 to 60 min", "1 to 6 hours", "Over 6 hours"] as const;

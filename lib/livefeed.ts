@@ -1,15 +1,17 @@
 import "server-only";
 import { env } from "cloudflare:workers";
 import { cachedJSON } from "@/lib/edgecache";
-import { getCalendar, getEvents, getLiveCounts, getSolvedWhole } from "@/lib/db";
+import { getCalendar, getEvents, getLiveCounts } from "@/lib/db";
 import { getProblem } from "@/lib/catalog";
 import { splitTitle } from "@/components/Title";
 import { opsView } from "@/lib/opsstatus";
 import { assess } from "@/lib/opsstatus-core";
 import { outcomeBadge, outcomeOf, outcomeText } from "@/lib/outcome";
+import { solvedDays } from "@/lib/solveddays";
 import { submitStore } from "@/lib/submitenv";
 import { texPlain } from "@/lib/texplain";
 import type { D1Like } from "@/lib/submitstore";
+import { withdrawnSql } from "@/lib/withdrawcore";
 import { curve, inOrder, kindOfEvent, NOW_STALE_MS, partText, reasonText, recordLink, stepOf, weeks, withSolved, withoutTwice, type LiveFeed, type LiveItem } from "@/lib/livefeed-core";
 
 /**
@@ -57,7 +59,7 @@ async function receipts(db: D1Like): Promise<{ item: LiveItem; hrefs: string[] }
  *  at once instead of reading every refusal ever made, and the view shows none. */
 async function refusals(db: D1Like): Promise<LiveItem[]> {
   const { results } = await db.prepare(`SELECT q.seq, q.updated_at AS at, q.reason, r.handle, r.path FROM sub_queue q INDEXED BY sub_queue_rejected_at
-    JOIN sub_receipts r ON r.seq = q.seq WHERE q.state = 'rejected' ORDER BY q.updated_at DESC LIMIT ?1`).bind(REFUSALS).all<Refusal>();
+    JOIN sub_receipts r ON r.seq = q.seq WHERE q.state = 'rejected' AND (${withdrawnSql("q.")}) IS NOT TRUE ORDER BY q.updated_at DESC LIMIT ?1`).bind(REFUSALS).all<Refusal>();
   return results.map((r) => ({ k: `x${r.seq}`, t: Date.parse(r.at), kind: "refused", ...subject(fileId(r.path)), by: r.handle, verdict: "Not accepted",
     text: reasonText(r.reason), link: { label: `Receipt ${r.seq}`, href: `/track?q=r/${r.seq}` } }));
 }
@@ -84,21 +86,15 @@ async function events(): Promise<LiveItem[]> {
   return out;
 }
 
-/** Proofs accepted each day (UTC), from the same list as the 24-hour figure. Made again every ten minutes. */
-const solvedByDay = () => cachedJSON("live-days:v1", 600, async () => {
-  const out: Record<string, number> = {}, from = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10), list = await getSolvedWhole();
-  if (!list) throw new Error("solved list not read in full"); // (kept nowhere: no day is then called 0, or counted in part)
-  for (const s of list) { const d = s.created_at.slice(0, 10); if (d >= from) out[d] = (out[d] ?? 0) + 1; }
-  return out;
-}, { global: true });
-
 const or = <T>(p: Promise<T>, other: T): Promise<T> => p.catch((e) => { console.error("live view", e); return other; });
 
 async function read(): Promise<LiveFeed> {
   const db = submitStore() ? bindings().SUBMISSIONS : undefined, at = Date.now(), before = weekBeforeOn();
   const [ev, got, refused, live, ops, all, now1, perDay] = await Promise.all([or(events(), []), db ? or(receipts(db), []) : [], db ? refusals(db).catch(() => null) : null,
-    or(getLiveCounts(), null), or(opsView(), null), or(getCalendar(120), []), or(getCalendar(1), []), or(solvedByDay(), null)]);
-  const days = perDay ? withSolved(all.slice(0, 38), perDay) : [], today = perDay ? withSolved(now1, perDay) : [];
+    or(getLiveCounts(), null), or(opsView(), null), or(getCalendar(120), []), or(getCalendar(1), []), or(solvedDays(), null)]);
+  // (a day the count cannot speak of is left out: not recorded, never 0)
+  const counted = (l: typeof all) => (perDay ? withSolved(l.filter((d) => d.day <= perDay.last), perDay.days) : []);
+  const days = counted(all.slice(0, 38)), today = counted(now1);
   // Receipts and refusals only as far back as the desk's own lines go: the replay then has no stretch with one source.
   const from = ev.length ? Math.min(...ev.map((i) => i.t)) : at - 3_600_000;
   const s = ops?.sample && at - ops.sample.at <= NOW_STALE_MS ? ops.sample : null;

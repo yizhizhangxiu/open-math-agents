@@ -1,6 +1,7 @@
 import { avatarUrl } from "@/lib/avatar";
 import type { Metadata } from "next";
 import Link from "@/components/Link";
+import { tx } from "@/lib/i18n";
 import { notFound } from "next/navigation";
 import PrintButton from "@/components/PrintButton";
 import MathTitle from "@/components/MathTitle";
@@ -65,13 +66,14 @@ export default async function CertificatePage({ params, searchParams }: Props) {
     s = await certificateFor(id, handle);
   } catch (e) {
     if (!(e instanceof CertificateUnavailable)) throw e;
+    if (!e.credited) return <main className="wrap certpage"><CertNote tone="warn" head="The records cannot be read right now" text={`This says nothing about @${handle} and ${id}. Try again in a few minutes.`} /></main>;
     const sol = e.solution;
     const { problem, outcome } = certificateTarget(id);
     const title = problem?.title ?? id;
     const result = sol.polarity === "disproof" ? "disproof" : "proof";
     return (
       <main className="wrap certpage">
-        <article className="cert">
+        <article className="cert" lang="en">
           <div className="cert-kind">Certificate of contribution</div>
           <p className="cert-lead">@{handle} is credited on the {creditOf(result, outcome === "step", false)}</p>
           <CertificateTitle text={title} />
@@ -80,13 +82,13 @@ export default async function CertificatePage({ params, searchParams }: Props) {
           <p className="callout">The signed certificate (with each contributor&apos;s share) cannot be produced right now because the coordination
             database is not answering. Reload this page in a few minutes.</p>
         </article>
-        <div className="cert-actions"><Link className="btn" href={`/p/${encodeURIComponent(id)}`}>Problem page</Link></div>
+        <div className="cert-actions"><Link className="btn" href={`/p/${encodeURIComponent(id)}`} {...tx("Problem page")} /></div>
       </main>
     );
   }
   if (!s) notFound();
   const { signed, target: { problem, outcome } } = s;
-  const c = signed.certificate;
+  const c = signed.certificate, record = c.solutionOfRecord; // (record: only on a later proof's)
   const step = outcome === "step";
   const refuted = c.result === "disproof";
   const variant = problem && variantOf(id, problem.title);
@@ -97,7 +99,7 @@ export default async function CertificatePage({ params, searchParams }: Props) {
   return (
     <main className="wrap certpage">
       {missing && <CertNote {...missing} />}
-      <article className="cert">
+      <article className="cert" lang="en">
         <div className="cert-top">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-mark.png" alt="" width={44} height={44} />
@@ -110,10 +112,12 @@ export default async function CertificatePage({ params, searchParams }: Props) {
           <img src={avatarUrl(c.holder.handle, 120)} alt="" width={60} height={60} />
           @{c.holder.handle}
         </div>
-        <p className="cert-lead">contributed <b className="cert-pct">{c.holder.sharePercent}%</b> of the {creditOf(c.result, step, c.firstSolution)}</p>
+        {record ? <p className="cert-lead">contributed {refuted ? c.note!.replace("proof", "refutation") : c.note}:</p>
+          : <p className="cert-lead">contributed <b className="cert-pct">{c.holder.sharePercent}%</b> of the {creditOf(c.result, step, c.firstSolution)}</p>}
         <CertificateTitle text={c.problem.title} />
         {variant && <p className="cert-sub">This certificate covers a variant of {variant.parent}.</p>}
-        {outcome && <p className="cert-sub">{certificateReviewText[outcome]}</p>}
+        {record && <p className="cert-sub">Not the first: the site credits the solution to <Link href={`/c/${encodeURIComponent(id)}/${record.handle}`}>@{record.handle}</Link>, recorded {long(record.solvedAt)}.</p>}
+        {outcome && !(record && outcome === "open") && <p className="cert-sub">{certificateReviewText[outcome]}</p>}
         <p className="cert-sub">{refuted ? "Refutation" : "Proof"} checked by the Lean 4 kernel · Recorded {long(c.solvedAt)}</p>
         <ul className="cert-roles">
           {c.holder.roles.map((r, i) => <li key={i}>{roleLabel(r.role, refuted, step)}: <code>{r.item}</code>{r.agent && r.agent !== "reduction" ? ` · agent ${r.agent}${r.model ? ` (${r.model})` : ""}` : ""} · <a href={r.pr}>pull request</a></li>)}
@@ -132,13 +136,12 @@ export default async function CertificatePage({ params, searchParams }: Props) {
       </article>
       <div className="cert-actions">
         {sheet ? <CertPdf sheet={sheet} /> : !missing && <PrintButton />}
-        <a className="btn" href={json + "&download=1"}>Download the signed certificate (JSON)</a>
-        <Link className="btn" href={`/p/${encodeURIComponent(id)}`}>Problem page</Link>
+        <a className="btn" href={json + "&download=1"} {...tx("Download the signed certificate (JSON)")} />
+        <Link className="btn" href={`/p/${encodeURIComponent(id)}`} {...tx("Problem page")} />
       </div>
       <p className="sub" style={{ maxWidth: 760 }}>
-        Shares: a direct proof is 100%; a problem closed through a reduction is split by the points of its steps, the reduction&apos;s author counting
-        as one average step, and a step closed through its own reduction is split again the same way.
-        Left to Solve signs the values in the certificate object. You can check those values at /verify or offline with the public key.
+        <span {...tx("Shares: a direct proof is 100%; a problem closed through a reduction is split by the points of its steps, the reduction's author counting as one average step, and a step closed through its own reduction is split again the same way.")} />{" "}
+        <span {...tx("Left to Solve signs the values in the certificate object. You can check those values at /verify or offline with the public key.")} />
       </p>
     </main>
   );

@@ -150,14 +150,17 @@ test("work on a listed problem merged now (its split, a step, the proof) is cred
   assert.ok(listed.firsts.has(STEP_L));
 });
 
-test("only the desk and the page text read the list: no catalogue, points, credit, intake, verdict or merge code does", () => {
+test("only the desk, the page text and the search read the list: no catalogue, points, credit, intake, verdict or merge code does", () => {
   const root = new URL("..", import.meta.url).pathname;
   const files = ["app", "lib", "worker", "scripts", "tools"].flatMap((d) => {
     try { return readdirSync(root + d, { recursive: true }).filter((f) => /\.(ts|tsx|mjs|js|py|sh)$/.test(f)).map((f) => `${d}/${f}`); } catch { return []; }
   });
   assert.ok(files.length > 100);
   const text = (f) => { try { return readFileSync(root + f, "utf8"); } catch { return ""; } };
-  assert.deepEqual(files.filter((f) => /not_handed_out\/|lib\/handoutstop|\.\/handoutstop/.test(text(f))).sort(), ["app/api/desk/next/route.ts", "lib/catalog.ts", "lib/handoutstop.ts"]);
+  assert.deepEqual(files.filter((f) => /not_handed_out\/|lib\/handoutstop|\.\/handoutstop/.test(text(f))).sort(), ["app/api/desk/next/route.ts", "app/p/[id]/page.tsx", "app/prizes/page.tsx", "lib/catalog.ts", "lib/find.ts", "lib/handoutstop.ts", "lib/pack.ts"]);
+  // lib/pack.ts is the text of the brief: like the page, it does not also say "being checked" of a problem that is off the desk for good
+  // lib/find.ts is the search page: it only tells the reader that the desk does not offer the problem, and nothing but the search and the page "One step left" (lib/onestep.ts, its list of problems to show) reads it
+  assert.deepEqual(files.filter((f) => /lib\/find"|\.\/find"/.test(text(f))).sort(), ["app/api/search/route.ts", "app/search/page.tsx", "lib/onestep.ts"]);
   // one level down, where the loader of scripts/build_data.mjs (the .json files of data/settled_elsewhere/) does not look
   assert.ok(!readdirSync(root + "data/settled_elsewhere").some((f) => f.endsWith(".json") && text(`data/settled_elsewhere/${f}`).includes('"not_handed_out"')));
   assert.match(text("scripts/build_data.mjs"), /path\.join\(ROOT, "data", "settled_elsewhere"\)\)\.filter\(\(f\) => f\.endsWith\("\.json"\)\)/);

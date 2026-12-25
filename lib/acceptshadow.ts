@@ -164,8 +164,11 @@ export const ACCEPT_HZ_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS sub_accept_hz_
  */
 export const ACCEPT_FILL_WINDOW = 200;
 const FILL_CUR = `COALESCE((SELECT after FROM sub_accept_fill WHERE k = 1), 0)`;
+/** A file its author withdrew (lib/withdrawcore.ts withdrawnSql, restated: no imports of values here): 'rejected', but nobody judged it, so it says
+ * nothing of the shadow's decision: outcome 'withdrawn', not comparable, as 'credited'. */
+const WITHDRAWN = "(q.state = 'rejected' AND COALESCE(q.reason, '') >= 'withdrawn by its author' AND COALESCE(q.reason, '') < 'withdrawn by its authos')";
 export const ACCEPT_OUTCOME_FILL = `UPDATE sub_accept SET
-     outcome = CASE WHEN q.state IN ('landed', 'rejected') THEN q.state ELSE 'credited' END,
+     outcome = CASE WHEN ${WITHDRAWN} THEN 'withdrawn' WHEN q.state IN ('landed', 'rejected') THEN q.state ELSE 'credited' END,
      outcome_sha = CASE WHEN q.state IN ('landed', 'rejected') THEN q.landed_sha ELSE sub_accept.mirror_sha END,
      outcome_reason = CASE WHEN q.state IN ('landed', 'rejected') THEN substr(q.reason, 1, 300) END,
      outcome_at = ?1 FROM sub_queue q WHERE q.seq = sub_accept.seq AND sub_accept.outcome IS NULL
@@ -754,8 +757,9 @@ export async function acceptSummary(db: D1Like, now: Date, windowMs = ACCEPT_SUM
   const w = Number.isFinite(windowMs) && windowMs > 0 ? Math.min(windowMs, 90 * 86_400_000) : ACCEPT_SUMMARY_WINDOW_MS;
   const since = new Date(now.getTime() - w).toISOString();
   const [g, m, pm, dc, ra, rc] = (await db.batch([
-    db.prepare(`SELECT would_credit, would_credit_sans_ledger, refuse_reason, outcome, COUNT(*) AS n FROM sub_accept_vs_outcome
-      WHERE accepted_at >= ?1 GROUP BY would_credit, would_credit_sans_ledger, refuse_reason, outcome`).bind(since),
+    // (the view gives a withdrawn file not filled yet as 'rejected': left out here)
+    db.prepare(`SELECT would_credit, would_credit_sans_ledger, refuse_reason, outcome, COUNT(*) AS n FROM sub_accept_vs_outcome v
+      WHERE accepted_at >= ?1 AND NOT EXISTS (SELECT 1 FROM sub_queue q WHERE q.seq = v.seq AND ${WITHDRAWN}) GROUP BY would_credit, would_credit_sans_ledger, refuse_reason, outcome`).bind(since),
     // (the lag of the newest 5000 mirrored rows of the window; the pending rows counted whole and their oldest read through
     // the partial index sub_accept_mirror_pending: before, the 5000 oldest rows of any state hid a wedged mirror after ~17 h)
     db.prepare(`SELECT accepted_at, mirror_at FROM sub_accept INDEXED BY sub_accept_at WHERE accepted_at >= ?1 AND mirror_state = 'done'

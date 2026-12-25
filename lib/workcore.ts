@@ -9,6 +9,7 @@ import { recentQueue } from "@/lib/queueplace";
 import { above, factsOf, KEEP_OPEN, pathOf, plain, provedSay, reductionOf, saysFile, saysPr, spanText, type Say, type WaitCtx } from "@/lib/waitcore";
 import { SITE } from "@/lib/site";
 import { fieldWorkId } from "@/lib/otherprs-core";
+import type { Stays } from "@/lib/withdrawcore";
 
 // --- whose data ---------------------------------------------------------------------------------------------------------
 export const GITHUB_FRESH_MS = 24 * 3600_000;
@@ -134,16 +135,18 @@ export function factPaths(prs: { id: string; kind?: string | null; f?: string; s
 export const SITE_BUCKET = 500;
 /** Files waiting per block of SITE_BUCKET receipt numbers, as [block, count]. */
 export type SiteLine = { buckets: [number, number][]; total: number };
-/** busy: a checking server has it now. */
-export type SiteFile = { seq: number; path: string; at: string; reason: string | null; busy?: true };
+/** busy: a checking server has it now. stays: why it cannot be withdrawn, though it waits (lib/withdrawcore.ts). */
+export type SiteFile = { seq: number; path: string; at: string; reason: string | null; busy?: true; stays?: Stays };
 export type SiteMine = {
-  counts: { waiting: number; landed: number; rejected: number; parked: number; owed: number; held: number; withheld: number; refused: number };
+  counts: { waiting: number; landed: number; rejected: number; parked: number; owed: number; held: number; withheld: number; refused: number; withdrawn?: number };
   /** Oldest first. */
   waiting: SiteFile[];
   /** Neither waiting nor decided. */
   parked: SiteFile[];
   /** Latest first. */
   rejected: (SiteFile & { decided: string })[];
+  /** Taken back by the person, latest first; none: not there. */
+  withdrawn?: (SiteFile & { decided: string })[];
   /** Merged, latest first; at: when. credit: what became of it (lib/submitcore.ts CreditState), "" when not recorded. */
   landed: (SiteFile & { credit: string })[];
   /** Not every file is listed (lib/work.ts MINE_ROWS); the counts are always of all. */
@@ -191,9 +194,9 @@ export function creditNote(f: { path: string; credit: string }, known: boolean):
   return (plain ? `${what}. ` : "") + (Object.hasOwn(text, f.credit) ? text[f.credit] : "Credit not recorded");
 }
 export type ProofRow = {
-  key: string; show: Exclude<Show, "all">; id: string; at: string;
+  key: string; show: Exclude<Show, "all"> | "withdrawn"; id: string; at: string;
   /** What the date is: when it was merged, rejected, opened or received. */
-  when: "Merged" | "Rejected" | "Opened" | "Received";
+  when: "Merged" | "Rejected" | "Withdrawn" | "Opened" | "Received";
   state: string; url: string | null; pr: number | null; note: string | null;
   points: number | null; held: number; place: number | null; of: number | null; wait: string | null;
 };
@@ -239,6 +242,7 @@ export function proofRows(a: {
     out.push({ ...file(f), show: "waiting", when: "Received", state: "Site file, waiting", place: a.line ? sitePlace(a.line, f.seq) : null, of: a.line?.total ?? null, ...(say ? { note: plain(say.why), wait: say.time } : {}) });
   }
   for (const f of a.site?.rejected ?? []) out.push({ ...file(f), show: "rejected", at: f.decided || f.at, when: f.decided ? "Rejected" : "Received", state: isFinal(f.reason ?? "") ? "Site file, rejected, nothing to fix" : "Site file, rejected", note: f.reason ?? "No reason recorded" });
+  for (const f of a.site?.withdrawn ?? []) out.push({ ...file(f), show: "withdrawn", at: f.decided || f.at, when: "Withdrawn", state: "Site file, withdrawn by you", note: "You can send it again" });
   for (const f of a.site?.parked ?? []) out.push({ ...file(f), show: "waiting", when: "Received", state: "Site file, set aside" });
   for (const f of a.site?.landed ?? []) if (!receipts.has(f.seq)) out.push({ ...file(f), show: "merged", when: "Merged", state: "Merged", note: creditNote(f, a.known) });
   return out.sort((x, y) => (Date.parse(y.at) || 0) - (Date.parse(x.at) || 0) || x.key.localeCompare(y.key));
@@ -305,6 +309,15 @@ export function deskSide(v: unknown, desk: DeskSession["desk"]): DeskSide {
 export function wholeProfile(p: { claims: number; firstSeen: string | null } | null, desk: DeskSide | null): boolean {
   if (!p) return false;
   return p.claims > 0 || (p.firstSeen === null && !!desk && Object.values(desk.counts).every((n) => n === 0));
+}
+
+/**
+ * The same for someone the desk's database says nothing of (no session ever taken, or it did not answer): the ledger was read
+ * whole and gives at least what the list of everybody's credited proofs gives this person, so nothing they were credited is missing.
+ */
+export function wholeByLedger(ledger: boolean, p: { points?: number; compensation?: { points: number }[] } | null, handle: string, ranks: RankHistory | null): boolean {
+  const all = ranks?.points?.[handle.toLowerCase()];
+  return ledger && !!p && all !== undefined && (p.points ?? 0) >= all + (p.compensation ?? []).reduce((a, c) => a + c.points, 0);
 }
 
 /** Both desks as one. */
@@ -402,7 +415,9 @@ export function shortReason(r: string): string {
 // --- rank over time ----------------------------------------------------------------------------------------------------
 /** day: the UTC days; ranks: a handle's (lower case) place on each, 0 before its first point; people: how many had points.
  * names: the spellings credited to a handle, only where one is not in lower case. */
-export type RankHistory = { days: string[]; people: number[]; ranks: Record<string, number[]>; names: Record<string, string[]> };
+export type RankHistory = { days: string[]; people: number[]; ranks: Record<string, number[]>; names: Record<string, string[]>;
+  /** What everyone's credited proofs give today (handles in lower case, compensations apart). Not in a copy kept before 24 Dec 2026. */
+  points?: Record<string, number> };
 /**
  * Everyone's place by points at the end of each day, from the credited proofs as they stand now (a point later put on hold or
  * removed is not there). At most `max` days, evenly spaced, the last one today.
@@ -410,7 +425,7 @@ export type RankHistory = { days: string[]; people: number[]; ranks: Record<stri
 export function rankHistory(rows: { handle: string; points: number; created_at: string }[], now: number, max = 30): RankHistory {
   const paid = rows.filter((r) => r.points > 0).map((r) => ({ h: r.handle.toLowerCase(), p: r.points, d: Math.floor(Date.parse(r.created_at) / DAY) }))
     .filter((r) => Number.isFinite(r.d)).sort((a, b) => a.d - b.d);
-  const out: RankHistory = { days: [], people: [], ranks: {}, names: {} };
+  const out: RankHistory = { days: [], people: [], ranks: {}, names: {}, points: {} };
   const typed = new Set(rows.map((r) => r.handle));
   for (const h of typed) if (h !== h.toLowerCase()) (out.names[h.toLowerCase()] ??= typed.has(h.toLowerCase()) ? [h.toLowerCase()] : []).push(h);
   if (!paid.length) return out;
@@ -427,6 +442,7 @@ export function rankHistory(rows: { handle: string; points: number; created_at: 
     out.days.push(new Date(end * DAY).toISOString().slice(0, 10));
     out.people.push(order.length);
   });
+  out.points = Object.fromEntries(total);
   return out;
 }
 
@@ -448,9 +464,14 @@ export function placeOf(handle: string, board: { handle: string }[] | null, rank
 }
 
 // --- the export --------------------------------------------------------------------------------------------------------
+/** When the points and proofs of the page were counted, if that is over 5 minutes ago (the older of the board and the profile's part of the ledger). */
+export function countedAt(w: Pick<Work, "board" | "profile">): number | null {
+  const at = [w.board.ok ? w.board.value.at : null, w.profile.ok && w.profile.value.value?.asOf ? Date.parse(w.profile.value.value.asOf) : null].filter((x): x is number => !!x);
+  return at.length ? Math.min(...at) : null;
+}
 /** Everything the page shows, as one object. A source that could not be read is null here and named in `missing`. */
 export function exportOf(w: Work, flagged?: (id: string) => boolean) {
-  const list = w.list.ok ? w.list.value : null;
+  const list = w.list.ok ? w.list.value : null, old = countedAt(w);
   const ctx = waitCtx(w, flagged);
   const p = w.profile.ok ? w.profile.value.value : null, known = w.profile.ok && w.profile.value.complete;
   const ranks = w.ranks.ok ? w.ranks.value : null, mineRank = ranks?.ranks[w.handle.toLowerCase()];
@@ -459,6 +480,7 @@ export function exportOf(w: Work, flagged?: (id: string) => boolean) {
   return {
     handle: w.handle,
     generated: new Date(w.at).toISOString(),
+    ...(old ? { asOf: new Date(old).toISOString() } : {}), // (the credited proofs and their points)
     missing,
     queue: list ? { listed: list.at, inLine: list.prs.filter((x) => x.st === "verdict").length, verdictsLastHour: list.queue.perHour ?? null } : null,
     openPullRequestsNote: UNLISTED,
@@ -500,6 +522,7 @@ export function exportCsv(x: ReturnType<typeof exportOf>): string {
   for (const f of x.siteFiles?.waiting ?? []) rows.push(["site file", f.path, f.at, "Waiting", null, null, null, null, null, null, null, `${f.why} ${f.wait}`, `${SITE}/r/${f.seq}`]);
   for (const f of x.siteFiles?.parked ?? []) rows.push(["site file", f.path, f.at, "Set aside", null, null, null, null, null, null, null, f.reason, `${SITE}/r/${f.seq}`]);
   for (const f of x.siteFiles?.rejected ?? []) rows.push(["site file", f.path, f.decided, "Rejected", null, null, null, null, null, null, null, f.reason, `${SITE}/r/${f.seq}`]);
+  for (const f of x.siteFiles?.withdrawn ?? []) rows.push(["site file", f.path, f.decided, "Withdrawn", null, null, null, null, null, null, null, f.reason, `${SITE}/r/${f.seq}`]);
   for (const s of x.proofs ?? []) rows.push(["proof", s.problem_id, s.created_at, s.polarity === "disproof" ? "Merged disproof" : "Merged proof", null, null, null, null, null, s.points, s.held ?? 0, null, s.pr_url]);
   for (const c of x.compensation) rows.push(["compensation", c.problem_id, c.created_at, "Points added", null, null, null, null, null, c.points, c.held ?? 0, null, c.pr_url]);
   const paid = new Set((x.proofs ?? []).map((s) => /\/r\/(\d+)(?:#|$)/.exec(s.pr_url)?.[1]));

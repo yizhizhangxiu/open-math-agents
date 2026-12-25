@@ -205,9 +205,11 @@ export function openStates(list: PrList, handle?: string, onlyPr?: number): Map<
 /** The pull requests of `h` (lower case) the ledger has, newest merge first: from the person's profile slice
  * (lib/profileslicekv.ts), or else from the whole ledger (11 Dec 2026: reading the whole ledger for one profile, 147k
  * entries, made crawled profiles exceed the Worker's memory). */
-async function mergedOf(h: string): Promise<{ merged: Pick<LedgerEntry, "pr" | "id" | "merged_at">[]; available: boolean }> {
+async function mergedOf(h: string, profile: Profile | null): Promise<{ merged: Pick<LedgerEntry, "pr" | "id" | "merged_at">[]; available: boolean }> {
   const slice = await import("@/lib/profileslicekv").then((K) => K.readProfileSlice(h)).catch(() => null);
   if (slice) return { merged: slice.merged, available: true };
+  // (the slice is being made: lib/db.ts profileMeanwhile) the pull requests of the proofs at hand, never the ledger
+  if (profile?.partial) return { available: false, merged: mergedOrder(profile.solutions.flatMap((s) => { const pr = prOf(s.pr_url); return pr ? [{ pr, id: s.problem_id, merged_at: s.created_at }] : []; })) };
   const ledger = await readLedger().catch(() => null);
   return {
     merged: mergedOrder((ledger?.list ?? []).filter((e) => e.handle.toLowerCase() === h)),
@@ -218,7 +220,7 @@ async function mergedOf(h: string): Promise<{ merged: Pick<LedgerEntry, "pr" | "
 /** Every recent submission of `handle`, newest first. */
 export async function submissionsOf(handle: string, profile: Profile | null, limit: number | "profile" = 40): Promise<{ list: PrList | null; items: Submission[]; ledgerAvailable: boolean; now: { waiting: number; minutes: number | null } | null }> {
   const h = handle.toLowerCase();
-  const [list, own] = await Promise.all([getPrList(), mergedOf(h)]);
+  const [list, own] = await Promise.all([getPrList(), mergedOf(h, profile)]);
   const items: Submission[] = [];
   const seenPr = new Set<number>();
   const seenId = new Set<string>();

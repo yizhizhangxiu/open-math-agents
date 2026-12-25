@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { D1SubmitStore } from "../lib/submitstore.ts";
-import { ACCEPT_SCHEMA, ACCEPT_RED_ALERT_PREFIX, acceptRedAlertDrill, prLedgerRead, acceptUnmirroredExist, resetAcceptUnmirrored, ACCEPT_MAX_PREREQS, acceptKillRecord, acceptRecheck, acceptShadow, acceptShadowOn, acceptSummary, acceptedCreditGate, parseAcceptFiles, parsePrLedgerPut, PR_LEDGER_SCHEMA, PR_LEDGER_CONTRACT, PR_LEDGER_EPOCH_ALTER, PR_LEDGER_FROM_ALTER, prLedgerPut, resetAcceptSchema, resetPrLedgerSchema, acceptCreditArmed, ACCEPT_CREDIT_ARM_MS, ACCEPT_UNMIRRORED_TTL_MS, ACCEPT_OUTCOME_FILL, ACCEPT_FILL_ADVANCE, ACCEPT_ALERT_TWICE, ACCEPT_HZ_ALTERS, ACCEPT_HZ_INDEX } from "../lib/acceptshadow.ts";
+import { ACCEPT_SCHEMA, ensureAcceptSchema, ACCEPT_RED_ALERT_PREFIX, acceptRedAlertDrill, prLedgerRead, acceptUnmirroredExist, resetAcceptUnmirrored, ACCEPT_MAX_PREREQS, acceptKillRecord, acceptRecheck, acceptShadow, acceptShadowOn, acceptSummary, acceptedCreditGate, parseAcceptFiles, parsePrLedgerPut, PR_LEDGER_SCHEMA, PR_LEDGER_CONTRACT, PR_LEDGER_EPOCH_ALTER, PR_LEDGER_FROM_ALTER, prLedgerPut, resetAcceptSchema, resetPrLedgerSchema, acceptCreditArmed, ACCEPT_CREDIT_ARM_MS, ACCEPT_UNMIRRORED_TTL_MS, ACCEPT_OUTCOME_FILL, ACCEPT_FILL_ADVANCE, ACCEPT_ALERT_TWICE, ACCEPT_HZ_ALTERS, ACCEPT_HZ_INDEX } from "../lib/acceptshadow.ts";
 import { canonicalJson, parseReceiptKeys, verifyReceipt } from "../lib/hzreceipt.ts";
 
 const NOW = new Date("2026-12-19T00:00:00Z");
@@ -1488,4 +1488,17 @@ test('mirror requeue never makes attempts negative and releases reservations by 
   const plan = t.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(JSON.stringify(t.ids)).map(x => x.detail).join('\n');
   assert.match(plan, /SEARCH sub_path_reserve USING PRIMARY KEY \(path=\?\)/);
   assert.match(plan, /SEARCH a USING INTEGER PRIMARY KEY/);
+});
+
+test("a file its author withdrew says nothing of the shadow: no agreement, no disagreement, whether filled yet or not", async () => {
+  const t = await setup([[1, "proofs/a.lean", "rejected"], [2, "proofs/b.lean", "rejected"], [3, "proofs/c.lean", "rejected"], [4, "proofs/d.lean", "landed"]]);
+  await ensureAcceptSchema(t.dbx);
+  t.db.exec("UPDATE sub_queue SET reason = 'withdrawn by its author on 2026-12-19 10:00 UTC, before a decision' WHERE seq IN (1, 2); UPDATE sub_queue SET reason = NULL WHERE seq = 3");
+  for (const seq of [1, 2, 3, 4]) t.db.prepare("INSERT INTO sub_accept (seq, path, sha256, accepted_at, updated_at, would_credit, would_credit_sans_ledger) VALUES (?, 'p', 's', ?, ?, ?, ?)").run(seq, ISO(-1000), ISO(-1000), seq === 2 ? 0 : 1, seq === 2 ? 0 : 1);
+  const figures = async () => { const s = await acceptSummary(t.dbx, NOW); return [s.decided, s.agree, s.disagree]; };
+  assert.deepEqual(await figures(), [2, 1, 1], "3 (refused, for no reason given) and 4 only");
+  t.db.exec(ACCEPT_FILL_ADVANCE); t.db.prepare(ACCEPT_OUTCOME_FILL).run(ISO(0));
+  assert.deepEqual(t.db.prepare("SELECT outcome FROM sub_accept ORDER BY seq").all().map((r) => r.outcome), ["withdrawn", "withdrawn", "rejected", "landed"]);
+  assert.deepEqual(t.db.prepare("SELECT agree FROM sub_accept_vs_outcome ORDER BY seq").all().map((r) => r.agree), [null, null, 0, 1]);
+  assert.deepEqual(await figures(), [2, 1, 1]);
 });

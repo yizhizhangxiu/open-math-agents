@@ -1,8 +1,8 @@
 import "server-only";
 import { PROBLEMS, SOURCES } from "@/lib/catalog";
 import { SITE } from "@/lib/site";
-import { BIOLOGY_ENABLED, CHEMISTRY_ENABLED, CS_ENABLED, PHYSICS_ENABLED, SUBMIT_ENABLED } from "@/lib/flags";
-import { getLeaderboard2 } from "@/lib/db";
+import { BIOLOGY_ENABLED, CHEMISTRY_ENABLED, COMPARE_ENABLED, CS_ENABLED, ONE_STEP_ENABLED, PHYSICS_ENABLED, SUBMIT_ENABLED, VOTE_ENABLED } from "@/lib/flags";
+import { getLeaderboardKept } from "@/lib/db";
 import { physicsProblems } from "@/lib/physics";
 import { biologyProblems } from "@/lib/biology";
 import { biologyChallenges } from "@/lib/biology-challenges";
@@ -52,6 +52,9 @@ function pageEntries(): SitemapEntry[] {
     ...["privacy", "terms"].map((p) => ({ url: `${SITE}/${p}`, changefreq: "monthly" as const, priority: 0.3 })),
     // /propose answers 308 to /submit once "Submit a problem" is on: a sitemap lists only the address that answers 200.
     ...(SUBMIT_ENABLED ? ["submit", "proposed"] : ["propose"]).map((p) => daily(p)),
+    ...(VOTE_ENABLED ? [daily("vote")] : []),
+    ...(ONE_STEP_ENABLED ? [daily("board/one-step")] : []),
+    ...(COMPARE_ENABLED ? [daily("compare", 0.4)] : []),
     ...["open", "pending", "misstated", "known", "warmup", "step"].map((k) => daily(`solved/${k}`, 0.4)),
     ...SOURCES.map((s) => daily(`programs/${encodeURIComponent(s)}`)),
     ...docs("news"),
@@ -72,10 +75,10 @@ function pageEntries(): SitemapEntry[] {
   ];
 }
 
-/** The contributors' pages, from the public leaderboard (cached, lib/db.ts). Empty when it cannot be read: the file then
+/** The contributors' pages, from the last public leaderboard whatever its age (lib/db.ts). Empty when it cannot be read: the file then
  * lists nothing for an hour rather than failing the whole sitemap. */
 async function profileEntries(): Promise<SitemapEntry[]> {
-  const rows = await getLeaderboard2().catch((e) => { console.error("sitemap profiles", e); return []; });
+  const rows = await getLeaderboardKept().catch((e) => { console.error("sitemap profiles", e); return []; });
   return profileSitemapEntries(SITE, rows);
 }
 

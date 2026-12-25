@@ -770,7 +770,13 @@ async function handle(req: Request, trace: Trace) {
     const picked: StepPick | null | undefined = wanted ? steps.find((x) => x.id === wanted) : await drawStep(new Set());
     // The full list carries no statements (size): read the chosen step's own record.
     const whole = (id: string) => stepOfRows(all, id)!;   // (picked from this same list)
-    const full = async (id: string) => (await getSteps(id, true)).find((x) => x.id === id) ?? whole(id);
+    // Without one there (a step with thousands below it, or a failed read), its statement comes from its merged file.
+    const full = async (id: string): Promise<Step> => {
+      const own = (await getSteps(id, true)).find((x) => x.id === id) ?? whole(id);
+      if (own.statement) return own;
+      const read = import("@/lib/stepinfo").then((m) => m.fileStatement(own)).catch(() => "");
+      return { ...own, statement: await inTime(read, trace.start + ANSWER_MS, "") };
+    };
     let s: Step | null | undefined = picked ? await full(picked.id) : null;
     if (s && blocked(s)) return refutedResponse();
     if (!s) return json({ error: wanted ? "not_found_or_solved" : "nothing_matches", hint: "No open step right now. Try --kind known." }, 404);
@@ -796,7 +802,7 @@ async function handle(req: Request, trace: Trace) {
       problem: {
         id: s.id, kind: "step", title: `Step H${s.k} of ${parent?.title ?? s.parent}`, parent: s.parent, reduction: s.reduction,
         statement: `Hypothesis H${s.k} of reduction ${s.reduction} (${s.reduction_pr}). Proving every hypothesis closes ${s.parent}.`,
-        lean: `def H${s.k} : Prop := ${s.statement}`, module: s.module, page: `${SITE}/p/${encodeURIComponent(s.id)}`,
+        lean: s.statement ? `def H${s.k} : Prop := ${s.statement}` : `-- The statement of H${s.k} is in the merged file reductions/${s.reduction}.lean (https://github.com/${REPO}/blob/main/reductions/${encodeURIComponent(s.reduction)}.lean)`, module: s.module, page: `${SITE}/p/${encodeURIComponent(s.id)}`,
       },
       othersWorking: crowd.get(s.id) ?? 0,
       file: `proofs/${s.id}.lean`,

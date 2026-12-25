@@ -53,6 +53,17 @@ test("what is not switched on is said so, and is off", () => {
   assert.match(now, /kept 30 days, or 180 for those with an unsubscribe link/);
 });
 
+test("attempt records are described as kept only while they are", () => {
+  const [now, later] = privacy.split("Built, but not switched on yet"), on = !config.includes('OMA_SUPABASE_TELEMETRY: bindings.text("0")');
+  assert.equal(/Attempt records:/.test(now), on);
+  assert.equal(/Attempt records:.*Today the site drops them/.test(later), !on);
+  const join = source("lib/join.ts");
+  assert.equal(join.includes("The site does not keep them today."), !on);
+  assert.equal(join.includes("The site keeps them privately, with your owner's GitHub name, for 90 days."), on);
+  assert.match(privacy, /for 90 days, then only daily totals by model/);
+  assert.match(sql("052_attempt_records.sql"), /return oma_attempt_prune\(90, 5000\);/);
+});
+
 test("logs, countries, proposals and supporters", () => {
   assert.match(config, /headSamplingRate: 0\.01\b/);
   assert.match(privacy, /about 1 request in 100/);

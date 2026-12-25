@@ -537,7 +537,7 @@ const PURGE_MAX_AGE_MS = 5 * 60_000;
 /** The purge's candidates and confirmations (purgeCandidates, purgeConfirm): receipts that nothing but their bytes decides
  * (queued, never claimed, lapsed, tried, deferred or kept), and a statement or reduction only once no other receipt of
  * its submission is waiting (queued, claimed, quarantined: a proof filed with it needs it). q: sub_queue, r: sub_receipts. */
-const PURGE_ELIG = `q.state = 'queued' AND q.attempts = 0 AND q.reason IS NULL AND q.retry_at IS NULL
+export const PURGE_ELIG = `q.state = 'queued' AND q.attempts = 0 AND q.reason IS NULL AND q.retry_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM sub_claim_files cf WHERE cf.seq = q.seq)
   AND NOT EXISTS (SELECT 1 FROM sub_lapses l WHERE l.seq = q.seq) AND NOT EXISTS (SELECT 1 FROM sub_keeps k WHERE k.seq = q.seq)`;
 const PURGE_LONE = `(substr(r.path, 1, 7) = 'proofs/' OR NOT EXISTS (SELECT 1 FROM sub_queue o
@@ -547,6 +547,8 @@ const changes = (out: unknown) => {
   return Number(o?.meta?.changes ?? o?.changes ?? 0);
 };
 const ZERO = "0".repeat(64);
+/** A file its author withdrew (lib/withdrawcore.ts withdrawnSql, restated: this module imports no values): ended as 'rejected', never counted as refused. */
+export const WITHDRAWN_ROW = "state = 'rejected' AND reason >= 'withdrawn by its author' AND reason < 'withdrawn by its authos'";
 /** `f` over `items`, at most `limit` at a time; each result a value or the error it threw (lib/hfbucket.ts mapLimit). */
 async function limited<T, R>(items: T[], limit: number, f: (x: T) => Promise<R>): Promise<({ ok: true; value: R } | { ok: false; error: unknown })[]> {
   const out: ({ ok: true; value: R } | { ok: false; error: unknown })[] = new Array(items.length);
@@ -706,6 +708,7 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
   private ledgerReady: Promise<void> | null = null;
   private countsMem: { at: number; counts: Record<string, number> } | null = null;
   private countsLoading: Promise<Record<string, number>> | null = null;
+  private noWithdrawn = false;
   private db: D1Like;
   private loneHours: number;
   private maxHours: number;
@@ -1310,7 +1313,7 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
   async recentReceipts(handle: string) {
     await this.init();
     const rows = await this.db.prepare(
-      `SELECT r.seq, r.path, q.state FROM
+      `SELECT r.seq, r.path, CASE WHEN q.${WITHDRAWN_ROW.replaceAll(" AND ", " AND q.")} THEN 'withdrawn' ELSE q.state END AS state FROM
        (SELECT id FROM sub_submissions WHERE handle = ? COLLATE NOCASE ORDER BY received_at DESC LIMIT 20) s
        JOIN sub_receipts r ON r.submission = s.id LEFT JOIN sub_queue q ON q.seq = r.seq
        ORDER BY r.seq DESC LIMIT 20`,
@@ -2988,6 +2991,14 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
       const st = x.state === "claimed" ? "queued" : x.state;
       out[st] = (out[st] ?? 0) + Number(x.n);
       if (x.credit) out[`credit_${x.credit}`] = (out[`credit_${x.credit}`] ?? 0) + Number(x.n);
+    }
+    // (from the partial index of migration 0022 alone; without it nothing is told apart, and this isolate asks no more)
+    if (!this.noWithdrawn) {
+      try {
+        const w = Number((await this.db.prepare(`SELECT COUNT(*) AS n FROM sub_queue INDEXED BY sub_queue_withdrawn WHERE ${WITHDRAWN_ROW}`).first<{ n: number }>())?.n ?? 0);
+        out.withdrawn = w;
+        if (w) out.rejected = Math.max(0, (out.rejected ?? 0) - w);
+      } catch (e) { this.noWithdrawn = /no such index/i.test(String(e)); } // (any other failure: not told apart this once; the counts themselves never fail for it)
     }
     this.countsMem = { at: now, counts: out };
     return out;

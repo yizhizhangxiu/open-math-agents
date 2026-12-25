@@ -6,3 +6,6 @@ export const workEnabled = () => process.env.ACCOUNT_WORK === "1";
 /** Whether that page is sent before its reads have answered, and starts what is the same for everyone early: the Worker
  * has ACCOUNT_FAST = "1". Without it, as before: nothing is shown until everything has been read. */
 export const accountFast = () => process.env.ACCOUNT_FAST === "1";
+
+/** Whether that page lets a person take a waiting file of theirs out of the site's queue (lib/withdrawcore.ts): ACCOUNT_WITHDRAW = "1", with ACCOUNT_WORK. */
+export const withdrawOn = () => workEnabled() && process.env.ACCOUNT_WITHDRAW === "1";

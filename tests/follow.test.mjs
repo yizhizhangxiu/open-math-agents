@@ -21,6 +21,7 @@ const STUBS = {
     export const deskCall = async (fn, a) => T.answer(fn, a);
     export const deskAside = async (fn, a) => { T.calls.push([fn, a]); const r = T.answer(fn, a); if (r instanceof Error) throw r; return r; };
     export const getSolvedWhere = async (keep) => T.solved && T.solved.filter((s) => keep(s.problem_id, s.handle));
+    export const solvedAsOf = () => T.proofsAt ?? null;
     export const getStepsNearOrNull = async () => T.steps;`,
   // hooks without a page: one component, drawn again by hand (the test of the button)
   "follow:hooks": `const T = globalThis.__follow;
@@ -28,7 +29,9 @@ const STUBS = {
     export const useRef = (v) => useState({ current: v })[0];
     export const useEffect = (f, on) => { const [o, set] = useState({ on: null }); if (JSON.stringify(o.on) !== JSON.stringify(on)) { o.end?.(); o.on = on; o.end = f(); } };`,
   "@/components/Link": "export default (p) => p.children;",
+  "@/components/AsOf": "export default (p) => p.at ? `counted at ${p.at}` : null;",
   "@/lib/catalog": "const P = { 'mo-1': { title: 'A $x^2$ problem' }, X: { title: 'X' } }; export const getProblem = (id) => P[id]; export const settledEntry = () => null; export const resolveId = (id) => (id === 'old-1' ? 'mo-1' : null);",
+  "@/lib/followdomain": "const P = { 'bb84-x': { title: 'A physics problem', results: [{ by: ['Ann'], pr: 5, date: '2026-12-21', outcome: 'certified' }] } }; export const domainProblem = (id) => P[id] ?? null;",
   "@/lib/submissions": "export const getPrList = async () => globalThis.__follow.prs && { prs: globalThis.__follow.prs };",
 };
 registerHooks({
@@ -95,8 +98,9 @@ test("what may be followed: a problem or step of the site, a GitHub name", () =>
   assert.deepEqual(lib.followTarget("problem", "mo-1"), { kind: "problem", shown: "mo-1", target: "mo-1" });
   assert.equal(lib.followTarget("problem", "old-1").target, "mo-1");
   assert.equal(lib.followTarget("problem", "X.R1.H2").target, "X.R1.H2");
+  assert.deepEqual(lib.followTarget("problem", "bb84-x"), { kind: "problem", shown: "bb84-x", target: "bb84-x" }); // (a problem of the physics pages)
   assert.deepEqual(lib.followTarget("person", "BigName"), { kind: "person", shown: "BigName", target: "bigname" });
-  for (const [k, id] of [["problem", "nope"], ["problem", "a b"], ["problem", ""], ["person", "a/b"], ["person", "<i>"], ["x", "mo-1"], [null, null], ["problem", ["mo-1"]]]) assert.equal(lib.followTarget(k, id), null);
+  for (const [k, id] of [["problem", "nope"], ["problem", "a b"], ["problem", ""], ["person", "a/b"], ["problem", "bb84-x.R1.H1"], ["person", "<i>"], ["x", "mo-1"], [null, null], ["problem", ["mo-1"]]]) assert.equal(lib.followTarget(k, id), null);
 });
 
 test("the numbers and the kinds are those of the database", () => {
@@ -111,8 +115,8 @@ test("the numbers and the kinds are those of the database", () => {
 test("the receipts: the latest 5 of each path, through the indexes only", () => {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE sub_receipts (seq INTEGER PRIMARY KEY, received_at TEXT, handle TEXT, path TEXT); CREATE INDEX sub_receipts_path ON sub_receipts (path, seq);
-    CREATE TABLE sub_queue (seq INTEGER PRIMARY KEY, state TEXT, updated_at TEXT)`);
-  for (let i = 1; i <= 40; i++) db.exec(`INSERT INTO sub_receipts VALUES (${i}, 't${i}', 'h', 'proofs/${i % 2 ? "X" : "it''s"}.lean'); INSERT INTO sub_queue VALUES (${i}, 'queued', 'u')`);
+    CREATE TABLE sub_queue (seq INTEGER PRIMARY KEY, state TEXT, updated_at TEXT, reason TEXT)`);
+  for (let i = 1; i <= 40; i++) db.exec(`INSERT INTO sub_receipts VALUES (${i}, 't${i}', 'h', 'proofs/${i % 2 ? "X" : "it''s"}.lean'); INSERT INTO sub_queue VALUES (${i}, 'queued', 'u', NULL)`);
   const q = db.prepare(lib.RECEIPTS_SQL), arg = JSON.stringify(["X", "it's", "none"].flatMap(core.pathsOf));
   assert.deepEqual(q.all(arg).map((r) => r.seq).sort((a, b) => a - b), [31, 32, 33, 34, 35, 36, 37, 38, 39, 40]);
   const plan = db.prepare(`EXPLAIN QUERY PLAN ${lib.RECEIPTS_SQL}`).all(arg).map((r) => r.detail);
@@ -143,7 +147,7 @@ test("the route: the switch, the same site, the signed session, nothing else", a
   T.calls.length = 0;
   for (const [h, status] of [[{ Origin: "https://evil.example" }, 403], [{ Origin: "null" }, 403], [{ Cookie: "" }, 401], [{ Cookie: signed.slice(0, -3) + "abc" }, 401]]) assert.equal((await post({ do: "follow", kind: "problem", id: "mo-1" }, h)).status, status);
   const noOrigin = await route.POST(new Request(site, { method: "POST", body: "do=follow&kind=problem&id=mo-1", headers: { Cookie: signed, "sec-fetch-site": "cross-site" } }));
-  assert.equal(noOrigin.headers.get("location"), "https://lefttosolve.com/account/following?error=forbidden");
+  assert.equal(noOrigin.headers.get("location"), "https://lefttosolve.com/account/following?error=forbidden#top");
   assert.equal((await post({ do: "follow", kind: "problem", id: "nope" })).status, 400);
   assert.equal((await post({ do: "other", kind: "problem", id: "mo-1" })).status, 400);
   assert.equal((await route.GET(new Request(`${site}?kind=problem&id=mo-1`))).status, 401);
@@ -169,6 +173,13 @@ test("the page: a visit is recorded only when everything was read", async () => 
   T.calls.length = 0;
   let p = await lib.readFollowing("s");
   assert.deepEqual([p.missing, p.rows.map((r) => r.freshTotal), T.calls.map((c) => c[0])], [[], [1, 1], ["follow_list", "follow_visit"]]);
+  // From an old copy of the accepted proofs: dated; over half an hour old, the visit is not recorded, so that a proof accepted since is still new next time.
+  for (const [min, seen] of [[10, true], [31, false], [300, false]]) {
+    T.calls.length = 0; T.proofsAt = Date.now() - min * 60_000;
+    const late = await lib.readFollowing("s");
+    assert.deepEqual([late.asOf, late.missing, T.calls.some((c) => c[0] === "follow_visit")], [T.proofsAt, [], seen], `${min} minutes`);
+  }
+  T.proofsAt = null; T.calls.length = 0;
   assert.equal(p.rows[1].news[0].text, `Proof accepted: ${lib.followTitle("mo-1")}`);
   T.prs = null; T.calls.length = 0;
   p = await lib.readFollowing("s");
@@ -185,16 +196,19 @@ test("the page: a visit is recorded only when everything was read", async () => 
 
 const visit = (over, list = [P("X"), H("Ada")], src = {}) => renderToStaticMarkup(createElement(FollowingView, { title: lib.followTitle, message: null, page: { since: at(0), rows: run(list, at(0), src), missing: [], ...over } }));
 test("the page says \"Nothing new\" only when everything was read", () => {
-  assert.match(visit({}), /Nothing new for the 2 you follow/);
+  assert.match(visit({}), /Nothing new\.<\/span> <span[^>]*>Counted since /);
   const partly = visit({ missing: ["open pull requests"] });
   assert.doesNotMatch(partly, /Nothing new/);
-  assert.match(partly, /We could not check everything for the 2 you follow since/);
-  assert.match(partly, /Not read this time: open pull requests\./);
+  assert.match(partly, /We could not check everything\.<\/span> <span[^>]*>Counted since /);
+  assert.match(partly, /Not read this time:<\/span> <span><span[^>]*>open pull requests<\/span><\/span>\./);
   assert.match(partly, /Nothing in what could be read this time\./);
   assert.match(partly, /No accepted result shown yet\./, "the list of a person was read");
   assert.doesNotMatch(visit({ missing: [core.ACCEPTED_LIST] }), /Nothing new|shown yet/);
-  assert.match(visit({ missing: ["reductions"] }, undefined, { solved: [S("X", "Ada", 1)] }), /<b>2 of the 2<\/b> you follow have something new/);
+  assert.match(visit({ missing: ["reductions"] }, undefined, { solved: [S("X", "Ada", 1)] }), /<b>2 of 2<\/b> with something new\./);
   assert.match(visit({ missing: [] }, []), /You do not follow anything yet/);
+  const long = visit({}, [P("X"), P("Y"), H("Ada")]);
+  for (const id of ["problem-1", "problem-2", "person-1"]) assert.match(long, new RegExp(`<section id="${id}"[\\s\\S]*?action="/api/account/follow#${id}"`), "stopping leads back to the same place of the list");
+  assert.match(read("app/api/account/follow/route.ts"), /\/account\/following\$\{r\.error \? `\?error=\$\{encodeURIComponent\(r\.error\)\}#top`/, "a refusal is said at the top");
   assert.match(renderToStaticMarkup(createElement(FollowingView, { title: String, message: null, page: null })), /Your list cannot be read just now/);
 });
 
@@ -204,7 +218,7 @@ test("a pull request received, then refused after the visit: not new, and the pa
   assert.deepEqual([f.freshTotal, f.news[0].text, f.news[0].sent], [0, "Proof refused", true]);
   const html = visit({}, list, { prs: [{ ...pr, st: "rejected" }] });
   assert.match(html, /One sent before your last visit may not be marked new when it is refused, because the list does not say when that happened\./);
-  assert.match(html, />sent 24 Dec</);
+  assert.match(html, />sent<\/span> <span[^>]*>24 Dec</);
 });
 
 test("an id is shown as it is, a title without its TeX", () => {
@@ -270,10 +284,59 @@ test("the button: a save that failed says so and changes nothing", async (t) => 
   void b.draw().press();
   b.sent[1].answer(401, { error: "not_signed_in" });
   await b.settle();
-  assert.deepEqual(b.went, ["/login"]);
+  assert.deepEqual(b.went, ["/login?error=not_signed_in"], "the login page says why");
+});
+
+test("a problem settled without Lean: its accepted results are its news, new until their day has passed", () => {
+  const results = [{ id: "bb84-x", by: "Ann", pr: 5, day: "2026-12-21", outcome: "certified" }];
+  const fresh = (since) => run([P("bb84-x")], since, { results })[0].news.map((x) => [x.text, x.by, x.href, x.fresh]);
+  assert.deepEqual(fresh("2026-12-21T18:00:00Z"), [["Result accepted (certified)", "Ann", "/p/bb84-x", true]]);
+  assert.equal(fresh("2026-12-22T03:00:00Z")[0][3], false);
+  assert.equal(lib.followTitle("bb84-x"), "A physics problem");
+});
+
+test("after a login asked for by Follow: back to that page, once, in this tab, and only on this site", async (t) => {
+  const { forgetPage, goBack, rememberPage, samePage } = await import("../lib/backto.ts"), tick = () => new Promise((r) => setTimeout(r, 5));
+  const kept = new Map(), went = [], at = (pathname, search = "") => { globalThis.location = { pathname, search, hash: "", replace: (x) => went.push(x) }; };
+  globalThis.sessionStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+  t.after(() => { delete globalThis.location; delete globalThis.sessionStorage; });
+  at("/account/work"); goBack(); assert.deepEqual(went, []);
+  at("/physics/p/bb84-x"); rememberPage();
+  goBack(); at("/login"); goBack(); at("/account/settings", "?error=github"); goBack(); assert.deepEqual(went, [], "only where a login ends, with nothing to say");
+  at("/account/work"); let ready; goBack(() => new Promise((r) => { ready = r; })); goBack(); await tick();
+  assert.deepEqual(went, [], "not before the browser has what it must have (the account's language)"); ready(); await tick(); assert.deepEqual(went, ["/physics/p/bb84-x"]);
+  kept.set("lts-back", JSON.stringify({ to: "/p/Y", at: Date.now() })); goBack(async () => { throw new Error("no answer"); }); await tick(); assert.equal(went.pop(), "/p/Y", "it goes back all the same");
+  kept.set("lts-back", JSON.stringify({ to: "/p/X", at: Date.now() - 16 * 60_000 })); goBack(); await tick(); assert.equal(went.length, 1, "too old");
+  went.length = 0; at("/p/Z"); rememberPage(); kept.set("lts-vote", "{}"); at("/login"); forgetPage(); assert.equal(kept.size, 2, "the same login");
+  at("/vote"); forgetPage(); at("/account/work"); goBack(); await tick(); assert.deepEqual([kept.size, went], [0, []], "given up, then Log in from the header: one's own page");
+  assert.match(read("components/NavController.tsx"), /closest\('nav\.nav a\[href="\/login"\]'\)\) forgetPage\(\)/);
+  for (const to of ["//evil.example", "/\\evil.example", "https://evil.example", "javascript:alert(1)", "/login", "/account/work", "/api/x", "", null, 3]) assert.equal(samePage(to), false, String(to));
 });
 
 test("public pages hold nothing personal", () => {
   for (const p of ["app/p/[id]/page.tsx", "app/a/[handle]/page.tsx", "components/ProfileView.tsx"]) assert.ok(!/readFollow|followList|readFollowing/.test(read(p)), p);
   assert.match(read("components/FollowButton.tsx"), /if \(!document\.documentElement\.hasAttribute\("data-in"\)\) return;/, "nobody asks without a login");
+});
+
+test("a login that could not be read is told apart from no login: nobody is let in on it, and the pages say so", async () => {
+  const { sessionFromCookieValue, accountFromCookieValue } = await import("../lib/auth.ts"), { cookie: c } = await auth.newSession(process.env.SESSION_SECRET), cookie = c.split(";")[0].slice(auth.SESSION_COOKIE.length + 1);
+  const kept = T.answer;
+  try {
+    T.answer = () => { throw new Error("down"); };
+    assert.deepEqual(await sessionFromCookieValue(cookie), { me: null, unread: true });
+    assert.equal(await accountFromCookieValue(cookie), null);
+    assert.deepEqual(await sessionFromCookieValue("forged.cookie"), { me: null, unread: false }, "a cookie that is not ours is no login, whatever the database does");
+    assert.deepEqual(await sessionFromCookieValue(undefined), { me: null, unread: false });
+    T.answer = () => ({ error: "no_session" });
+    assert.deepEqual(await sessionFromCookieValue(cookie), { me: null, unread: false });
+    T.answer = () => ({ account: "a1", identities: [] });
+    const r = await sessionFromCookieValue(cookie);
+    assert.deepEqual([r.me.account, r.unread], [{ account: "a1", identities: [] }, false]);
+  } finally { T.answer = kept; }
+  const login = read("app/login/page.tsx");
+  assert.match(login, /unread \? "Temporarily unavailable"[\s\S]*\{unread && <p[^>]*\{\.\.\.tx\(UNREAD\)\}[\s\S]*\{me \|\| unread \? \(\s*<div className="login-providers"><a className="login-btn" href="\/account"/, "not Log in, and no login button");
+  assert.match(login, /err === "unread" \? null : err === "not_signed_in" \? me \|\| unread \? LOST : ENDED/, "opened again once it can be read, it says nothing of an outage; a form that was not taken is said");
+  for (const p of ["app/account/export", "app/api/account/lang"]) assert.match(read(`${p}/route.ts`), /sessionFromCookies[\s\S]*unread \? [\s\S]*503/, "an outage is no 401");
+  assert.match(login, /\{!unread && <SignedIn on=\{Boolean\(me\)\} \/>\}/, "the header keeps what it knew");
+  for (const p of ["work", "following"]) assert.match(read(`app/account/${p}/page.tsx`), /if \(!me\) redirect\(unread \? "\/login\?error=unread" : "\/login"\);/);
 });

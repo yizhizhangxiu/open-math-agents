@@ -7,7 +7,7 @@ import { SITE } from "@/lib/site";
 import { OTHERS_KEY, PRS_KEY, snapshotPages, type PendingKv } from "@/lib/pending-snapshot";
 import { submitLiveStrict, submitStore } from "@/lib/submitenv";
 import type { D1Like } from "@/lib/submitstore";
-import { ALERTED, alertFor, assess, countsOf, dayOf, hourOf, mergerLine, newMerges, waiting, SAMPLE_MS, type Day, type LastMerge, type Sample } from "@/lib/opsstatus-core";
+import { ALERTED, alertFor, assess, countsOf, dayOf, diskFree, hourOf, mergerLine, newMerges, waiting, SAMPLE_MS, type Day, type LastMerge, type Sample } from "@/lib/opsstatus-core";
 
 /**
  * The collector behind /live/status and /live/queue (docs/ops-status.md). The Worker's cron runs it every five minutes;
@@ -42,10 +42,10 @@ async function readMerger(now: number, known: LastMerge | null): Promise<{ merge
   const [saved, status, vlog, queue] = await Promise.all(["saved", "status.txt", "vlog.txt", "queue.tsv"].map(text));
   const savedAt = Number(saved?.trim() || NaN) * 1000, line = status === null ? null : mergerLine(status);
   if (!Number.isFinite(savedAt) || !line || vlog === null) return { merger: null, merges: [], last: known };
-  const { times, last } = newMerges(vlog, savedAt, known);
+  const { times, last } = newMerges(vlog, savedAt, known), merged = (known?.n ?? 0) + times.length;
   // (the queue itself when it was read: the count in the status line is minutes older and includes failed checks)
   const q = queue === null ? null : waiting(queue, now);
-  return { merger: { savedAt, ...line, waiting: q?.passed ?? null, failed: q?.failed ?? null, lastMergeAt: last?.t ?? null, ages: q?.ages ?? null }, merges: times, last };
+  return { merger: { savedAt, ...line, waiting: q?.passed ?? null, failed: q?.failed ?? null, lastMergeAt: last?.t ?? null, ages: q?.ages ?? null, merged, diskMb: diskFree(status!) }, merges: times, last: last && { ...last, n: merged } };
 }
 
 async function readSite(db: D1Like, now: number): Promise<{ site: Sample["site"]; hours: { h: string; n: number }[] }> {
@@ -160,11 +160,14 @@ export function opsView(): Promise<OpsView> {
   return cachedJSON("ops-view:v2", 60, async () => {
     const db = bindings().SUBMISSIONS, now = Date.now();
     if (!db) return none;
+    const start = Math.floor(now / 3_600_000) * 3_600_000 - (CHART_HOURS - 1) * 3_600_000;
+    // Both questions at once: one after the other, each waited for the way to the database and back.
+    const counted = db.prepare("SELECT bucket, k, n FROM ops_counts WHERE (bucket >= ?1 AND bucket < 'h;') OR (bucket >= ?2 AND bucket < 'd;')")
+      .bind(hourOf(start), dayOf(now - (BAR_DAYS - 1) * 86_400_000)).all<{ bucket: string; k: string; n: number }>();
+    counted.catch(() => undefined); // (without a sample its failure says nothing; with one it is met below)
     const sample = await latest(db);
     if (!sample) return none;
-    const start = Math.floor(now / 3_600_000) * 3_600_000 - (CHART_HOURS - 1) * 3_600_000;
-    const { results } = await db.prepare("SELECT bucket, k, n FROM ops_counts WHERE (bucket >= ?1 AND bucket < 'h;') OR (bucket >= ?2 AND bucket < 'd;')")
-      .bind(hourOf(start), dayOf(now - (BAR_DAYS - 1) * 86_400_000)).all<{ bucket: string; k: string; n: number }>();
+    const { results } = await counted;
     const at = new Map(results.map((r) => [`${r.bucket} ${r.k}`, Number(r.n)]));
     const hours = Array.from({ length: CHART_HOURS }, (_, i) => {
       const t = start + i * 3_600_000, h = hourOf(t), get = (k: string) => at.get(`${h} ${k}`) ?? null;

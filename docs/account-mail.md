@@ -11,6 +11,8 @@ Six messages, all but the last to people who gave their address themselves on `/
 | Your proof (or reduction) is accepted, pull requests included | the box on `/account/settings` is ticked; it is not by default | the first at once, then at most one message every 6 hours with all the others |
 | Most of today's emails are used | 80% of one of the four shares below is used; to `MAIL_REPLY_TO`, if set | once in 24 hours; a line `mail_room_low` in the log in any case |
 
+A seventh, the operations notice, is not for accounts: it goes to one person only, under rules of its own (`docs/ops-notice.md`).
+
 Code: `lib/mailcore.ts` (rules and texts, no Workers imports), `lib/accountmail.ts` (binding, database, queue),
 `supabase/migrations/041_account_mail.sql` (addresses, limits, once per proof), `046_mail_pull_requests.sql` (pull requests, the box ticked with a new address), `components/AccountMail.tsx`,
 `components/LinkToken.tsx`, `app/account/email`, `app/api/account/mail`, `app/api/mail/{confirm,unsubscribe}`, one step of the cron in `worker/entry.ts`.

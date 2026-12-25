@@ -6,9 +6,11 @@ itself once its two secrets are set, and only while `SESSION_SECRET` is set too.
 
 What it does (code: `lib/authcore.ts`, `lib/auth.ts`, `app/api/auth/`, `app/login`, `app/account`):
 
-- `/account` has no content of its own (`lib/accounthome.ts`): it leads to the person's work, `/account/work`, or, when there is
-  something to say after a change (`?error=`, `?linked=`, `?done=`, `?mail=`) or while `ACCOUNT_WORK` is off, to `/account/settings`:
-  logins, password, email, sign out everywhere. The setting `ACCOUNT_DIRECT` `"0"` shows the settings at `/account` again.
+- A signed-in person has one page, `/account/work`: who is there, their figures and work, and at its end the folded "Account settings"
+  (logins, password, email, sign out everywhere). `/account` leads there, and `/account/settings` too, with the settings open
+  (`lib/accounthome.ts`): emails already sent and the routes point to both. What a change ended with (`?error=`, `?linked=`,
+  `?done=`, `?mail=`) is said at the top of the page. While `ACCOUNT_WORK` is off the page has the settings only.
+  Each view makes up to three small calls of the database for the settings, folded or not; nothing there waits for the work.
 - Credits, points and profiles stay keyed by GitHub handle. Anyone can log in with any enabled provider. A profile
   (`/a/<handle>`) is claimed only by linking a GitHub account through GitHub's own OAuth login. Nobody types a handle.
 - Once GitHub is linked, the person can add X and LinkedIn from `/account/settings`. Each is verified by its own OAuth login and
@@ -158,12 +160,12 @@ absent and `/api/auth/password/*` answers 404. Code: `lib/passwordcore.ts`, `lib
 
 ## Signing out
 
-`ACCOUNT_SIGNOUT` `"1"` puts "Sign out" in the header next to "My page" (in "Menu" on phones) and at the top of `/account/settings` and
-`/account/work`. Unset or `"0"`: only the "Log out" buttons at the end of `/account/settings`, and the home page afterwards.
+`ACCOUNT_SIGNOUT` `"1"` puts "Sign out" at the top of "My page"
+(`/account/work`, beside "Settings"), on a computer and on a phone; since the shorter menu it is no longer in the header. Unset or `"0"`: only the "Log out" buttons at the end of the account settings, and the home page afterwards.
 
-- The button is a plain form, `POST /api/auth/logout`, refused when it does not come from this site. It is in the header of every
-  page for everyone, like "My page", and the browser shows it by the cookie `lts_in` (`lib/loginhint.ts`): pages stay shared and
-  nothing more is asked of the server.
+- The button is a plain form, `POST /api/auth/logout`, refused when it does not come from this site. "My page" is in the header of
+  every page for everyone, and the browser shows it by the cookie `lts_in` (`lib/loginhint.ts`): pages stay shared and nothing more is
+  asked of the server.
 - It ends the session in the database, removes both cookies and leads to `/login?out=1`, which says "You are signed out". A session
   that is over already gives the same. If the database does not answer, the cookies go all the same and the page says that our side
   ends later. "Sign out everywhere" (`/account/settings`) then signs out this browser and says that the others may still be open.
@@ -177,7 +179,7 @@ absent and `/api/auth/password/*` answers 404. Code: `lib/passwordcore.ts`, `lib
 2. Log in with GitHub. Your work opens; `/account/settings` shows `@<your handle>` and a link to your profile.
 3. Link X and LinkedIn from `/account/settings`, then open `/a/<your handle>`. Within about ten minutes (the profile page and its
    data are cached for 5 minutes each), the header line shows `x.com/<handle>` and `LinkedIn: <name>`.
-4. Log out from `/account/settings`, or with "Sign out" in the header when `ACCOUNT_SIGNOUT` is `"1"`.
+4. Log out from `/account/settings`, or with "Sign out" at the top of "My page" when `ACCOUNT_SIGNOUT` is `"1"`.
 
 ## Turning it off, rotating
 

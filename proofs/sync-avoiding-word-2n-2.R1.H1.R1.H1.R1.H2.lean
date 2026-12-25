@@ -3,10 +3,14 @@ import Mathlib.Tactic.FinCases
 import Mathlib.Data.Finset.Powerset
 import Mathlib.Logic.Equiv.Fintype
 
+-- First proof on main
+-- Credit: @GusEllerm
+-- Shorter proof by @yizhizhangxiu, independently submitted in #354613.
+
 /-!
 # Five-state avoidance, the eight strict expansions cannot occur
 
-Credit: @yizhizhangxiu. This proves H2 of #354239.
+This shorter argument proves H2 of #354239.
 
 Relabel the target as 4 and a distinguished triple as {0,1,4}. The sets
 containing 4 are indexed by the 16 subsets of {0,1,2,3}. A layer is a

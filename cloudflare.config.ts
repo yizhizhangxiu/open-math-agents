@@ -5,6 +5,9 @@ export default defineConfig({
     name: "open-math-agents",
     entrypoint: "./worker/entry.ts",
     compatibilityDate: "2026-11-10",
+    // Modules are compiled when first used, not all of them (12 MB of script, 16 MB of text) at the start of every isolate. Cloudflare's
+    // default from 2026-11-17 (developers.cloudflare.com/workers/configuration/compatibility-flags/#new-module-registry). To go back: remove this line.
+    compatibilityFlags: ["new_module_registry"],
     // Custom domains (zones on this account). Kept here so a forced deploy never drops them. Only zones on this account:
     // with any other, the deploy uploads the code and then fails ("Can't infer zone from route", code 10082, 24 Dec).
     domains: ["lefttosolve.com", "www.lefttosolve.com"],
@@ -45,18 +48,32 @@ export default defineConfig({
       // Public profiles read two copies renewed by the minute job (the all-time board and a small badge copy) instead of rebuilding the
       // ledger or reading the solved list (lib/db.ts, lib/badgeinfo.ts); "0": as before.
       PROFILE_COPIES: bindings.text("1"),
+      // The home page takes its statistics and its board from the last copies the minute job made, at any age up to 6 hours and dated when
+      // old, and never rebuilds the ledger while a visitor waits (lib/db.ts getStatsKept; 503, error 1102); /live, /calendar and
+      // the tabs for countries and tokens take theirs from a small copy the job makes of the solved list (lib/livecopy.ts), the last one whatever its age. "0": as before.
+      // With PROFILE_SLICES_LATE and PROFILE_COPIES on, profiles build it only when there is no stored copy that may be shown.
+      // Switched off and on again: use the next number ("2"), so that /live does not show the counts from before "0".
+      // /api/problems the same (its "solvedAsOf" is the date of its solved marks).
+      LIVE_COPY: bindings.text("1"),
+      // A number from "1" up: a profile whose stored part of the ledger is over 20 minutes old is shown from it, with its date, instead of building the
+      // whole ledger (Error 1102), and the minute job renews the oldest parts first (lib/profileslicekv.ts); "0": as before.
+      // Switched off and on again within 6 hours: use the next number ("2"), or parts from before "0" could show fewer points.
+      PROFILE_SLICES_LATE: bindings.text("1"),
       // Accounts made of an identifier and a password (docs/auth-setup.md): "1" switches them on, and only while the
       // secret SESSION_SECRET is set and 030 and 038 are applied. "0": no form, and the routes answer 404.
       AUTH_PASSWORDS: bindings.text("0"),
       // A signed-in person's own page (app/account/work and its file, app/account/export): "1" switches it on, and only while
       // login itself is on and 042 is applied. "0": both answer 404 and /account has no link to them.
       ACCOUNT_WORK: bindings.text("1"),
+      // On that page, "Withdraw" beside a file of one's own that still waits (lib/withdrawcore.ts, docs/site-submissions.md), on since 25 Dec 2026
+      // (the state is the one the merger's side agreed to). It works without migrations/submissions/0022_sub_queue_withdrawn.sql, but /api/queue then counts these files as rejected. "0": no button, and its address answers 404.
+      ACCOUNT_WITHDRAW: bindings.text("1"),
       // That page starts to arrive before its reads have answered, and fills in as they do (lib/workflag.ts); "0": nothing shows until all are read.
       ACCOUNT_FAST: bindings.text("1"),
       // "Sign out" in the header, on /account and on /account/work (lib/signout.ts, docs/auth-setup.md); "0": only "Log out" at the end of /account.
       ACCOUNT_SIGNOUT: bindings.text("1"),
-      // Following problems and people (lib/followcore.ts): "1" only while login is on and 048 is applied; move its line on /privacy then.
-      ACCOUNT_FOLLOW: bindings.text("0"),
+      // Following problems and people (lib/followcore.ts): "1" only while login is on and 048 is applied. With "0", its line on /privacy goes back under "not switched on yet".
+      ACCOUNT_FOLLOW: bindings.text("1"),
       SUPABASE_URL: bindings.text("https://fcuptmutkcstnaxmqsmg.supabase.co"),
       // Set with the secrets API, never in this file.
       SUPABASE_PUBLISHABLE_KEY: bindings.secret(),
@@ -131,6 +148,12 @@ export default defineConfig({
       // sample every five minutes for /live/status and /live/queue; "0": nothing is read or stored and both pages say so.
       // Alerts are sent only when the Worker secret OPS_ALERT_WEBHOOK (a Discord webhook address) is set.
       OPS_SAMPLES: bindings.text("1"),
+      // One last copy of /live, /board and /solved for the whole network, in DESK_KV: a data centre that has none serves it at once and
+      // renders the page behind the answer (worker/entry.ts, tests/shared-pages.test.mjs). "1": on; "0": each data centre renders its own.
+      SHARED_PAGES: bindings.text("1"),
+      // An email to the owner alone when merges slow down or stop (lib/opsnotice.ts, docs/ops-notice.md): "1" only once 053 is applied and
+      // the Worker secrets OPS_NOTICE_GITHUB_ID and OPS_NOTICE_EMAIL are set; "0": nothing is read, stored or sent.
+      OPS_NOTICE: bindings.text("0"),
       // The live view, first screen of /live (lib/livefeed.ts, docs/live-view.md); "0": the ranking and the lists only.
       LIVE_VIEW: bindings.text("1"),
       // The state of the system part by part on /live/status (lib/parts-core.ts, docs/ops-status.md); "0": the page as before.
